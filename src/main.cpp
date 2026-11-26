@@ -1,8 +1,7 @@
 #include <Arduino.h>
-#include <Wire.h>
 #include <Keypad.h>
-#include <Servo.h>
-#include <LiquidCrystal_I2C.h>
+#include <ESP32Servo.h>
+#include <LiquidCrystal.h>
 
 // ---------- Config ----------
 const unsigned long VALID_PIN = 1234;
@@ -19,6 +18,7 @@ const unsigned long LCD_INTERVAL_MS  = 250;
 const float PRESENCE_CM = 100;                // closer than this = person present (tune it)
 const unsigned long IDLE_TIMEOUT_MS = 10000;  // nobody near for 10 s -> standby
 const byte WAKE_READINGS = 3;                 // consecutive close readings needed to wake
+const int REED_PIN = 13;                      // reed switch on the door
 
 // ---------- Keypad ----------
 const byte ROWS = 4, COLS = 4;
@@ -34,7 +34,7 @@ Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, ROWS, COLS);
 
 // ---------- State ----------
 Servo gate;
-LiquidCrystal_I2C lcd(0x27, 16, 2);
+LiquidCrystal lcd(12, 11, 5, 4, 3, 2);
 
 bool gateOpen = false;                        // servo unlocked
 unsigned long openedAt = 0;
@@ -95,8 +95,9 @@ void wakeUp() {
   systemActive = true;
   lastPresence = millis();
   lcd.display();
-  lcd.backlight();
-  showMessage("Welcome", 1500);
+  digitalWrite(12, HIGH);
+  lcd.setCursor(3,0);
+  lcd.print("Welcome");
   Serial.println("System ON");
 }
 
@@ -112,7 +113,7 @@ void goToStandby() {
 
   // screen off
   lcd.clear();
-  lcd.noBacklight();
+  digitalWrite(12, LOW);
   lcd.noDisplay();
   Serial.println("System OFF (standby)");
 }
@@ -213,11 +214,11 @@ void setup() {
   pinMode(ECHO_PIN, INPUT);
   pinMode(REED_PIN, INPUT_PULLUP);
 
-  Wire.begin(21, 22);
-  lcd.init();
-  lcd.backlight();
-  lcdLine(0, "SmartGate");
-  lcdLine(1, "Starting...");
+  lcd.begin(16, 2);
+  lcd.setCursor(3,0);
+  lcd.print("SmartGate");
+  lcd.setCursor(2,1);
+  lcd.print("Starting...");
 
   gate.attach(SERVO_PIN);
   gate.write(SERVO_CLOSED);
