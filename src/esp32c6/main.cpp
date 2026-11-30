@@ -3,12 +3,16 @@
 #include <ESP32Servo.h>
 #include <LiquidCrystal_I2C.h>
 #include <Wire.h>
+#include <WiFi.h>
 
 // ---------- Config ----------
+const int CAM_PIN = 7;
+const char* ssid = "ESP32_Network";
+const char* pass = "esp32esp32";
 const unsigned long VALID_PIN = 1234;
 const int  SERVO_PIN    = 2;
-const int  SERVO_CLOSED = 0;
-const int  SERVO_OPEN   = 90;
+const int  SERVO_CLOSED = 45;
+const int  SERVO_OPEN   = 135;
 const unsigned long OPEN_MS = 5000;           // how long the gate stays unlocked
 
 const int TRIG_PIN = 4;
@@ -20,6 +24,7 @@ const float PRESENCE_CM = 100;                // closer than this = person prese
 const unsigned long IDLE_TIMEOUT_MS = 10000;  // nobody near for 10 s -> standby
 const byte WAKE_READINGS = 3;                 // consecutive close readings needed to wake
 
+
 // ---------- Keypad ----------
 const byte ROWS = 4, COLS = 4;
 char keys[ROWS][COLS] = {
@@ -28,8 +33,8 @@ char keys[ROWS][COLS] = {
   {'7','8','9','C'},
   {'*','0','#','D'}
 };
-byte rowPins[ROWS] = {9, 15, 18, 19};
-byte colPins[COLS] = {20, 21, 22, 23};
+byte rowPins[ROWS] = {23, 22, 21, 20};
+byte colPins[COLS] = {19, 18, 15, 9};
 Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, ROWS, COLS);
 
 // ---------- State ----------
@@ -197,7 +202,7 @@ void readKeypad(byte maxDigits) {
     Serial.println(total);
   }
 }
-
+//needs to be removed when we get he screens up and running or maybe it could be an extra information on the website
 void instructions() {
   Serial.println("Use the keypad to enter the PIN up to 4 characters MAX:");
   Serial.println("When entry is complete for the PIN click '#' on the keypad\n");
@@ -208,12 +213,15 @@ void instructions() {
 // ---------- Setup / loop ----------
 void setup() {
   Serial.begin(115200);
-
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(ssid,pass);
   pinMode(TRIG_PIN, OUTPUT);
   pinMode(ECHO_PIN, INPUT);
 
   Wire.begin(8, 6);
+  
   lcd.init();
+  
   lcd.backlight();
   lcdLine(0, "SmartGate");
   lcdLine(1, "Starting...");
@@ -227,6 +235,7 @@ void setup() {
 }
 
 void loop() {
+
   updateSensors();
   updateGate();
 
