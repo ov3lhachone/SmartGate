@@ -1,7 +1,8 @@
 #include <Arduino.h>
 #include <Keypad.h>
 #include <ESP32Servo.h>
-#include <LiquidCrystal.h>
+#include <LiquidCrystal_I2C.h>
+#include <Wire.h>
 
 // ---------- Config ----------
 const unsigned long VALID_PIN = 1234;
@@ -34,7 +35,7 @@ Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, ROWS, COLS);
 
 // ---------- State ----------
 Servo gate;
-LiquidCrystal lcd(12, 11, 5, 4, 3, 2);
+LiquidCrystal_I2C lcd(0x27, 16, 2);  // address, columns, rows
 
 bool gateOpen = false;                        // servo unlocked
 unsigned long openedAt = 0;
@@ -92,12 +93,11 @@ void updateLcd() {
 
 // ---------- Power modes ----------
 void wakeUp() {
-  systemActive = true;
+    systemActive = true;
   lastPresence = millis();
   lcd.display();
-  digitalWrite(12, HIGH);
-  lcd.setCursor(3,0);
-  lcd.print("Welcome");
+  lcd.backlight();
+  showMessage("Welcome", 1500);
   Serial.println("System ON");
 }
 
@@ -113,7 +113,7 @@ void goToStandby() {
 
   // screen off
   lcd.clear();
-  digitalWrite(12, LOW);
+  lcd.noBacklight();
   lcd.noDisplay();
   Serial.println("System OFF (standby)");
 }
@@ -214,11 +214,11 @@ void setup() {
   pinMode(ECHO_PIN, INPUT);
   pinMode(REED_PIN, INPUT_PULLUP);
 
-  lcd.begin(16, 2);
-  lcd.setCursor(3,0);
-  lcd.print("SmartGate");
-  lcd.setCursor(2,1);
-  lcd.print("Starting...");
+  Wire.begin(21, 22);
+  lcd.init();
+  lcd.backlight();
+  lcdLine(0, "SmartGate");
+  lcdLine(1, "Starting...");
 
   gate.attach(SERVO_PIN);
   gate.write(SERVO_CLOSED);
