@@ -19,7 +19,6 @@ const unsigned long LCD_INTERVAL_MS  = 250;
 const float PRESENCE_CM = 100;                // closer than this = person present (tune it)
 const unsigned long IDLE_TIMEOUT_MS = 10000;  // nobody near for 10 s -> standby
 const byte WAKE_READINGS = 3;                 // consecutive close readings needed to wake
-const int REED_PIN = 13;                      // reed switch on the door
 
 // ---------- Keypad ----------
 const byte ROWS = 4, COLS = 4;
@@ -145,7 +144,7 @@ void updateSensors() {
     presenceCount = 0;                        // wake-up needs consecutive readings
   }
 
-  doorClosed = (digitalRead(REED_PIN) == LOW);
+  doorClosed = (0);
 }
 
 // ---------- Gate control ----------
@@ -212,9 +211,8 @@ void setup() {
 
   pinMode(TRIG_PIN, OUTPUT);
   pinMode(ECHO_PIN, INPUT);
-  pinMode(REED_PIN, INPUT_PULLUP);
 
-  Wire.begin(21, 22);
+  Wire.begin(8, 6);
   lcd.init();
   lcd.backlight();
   lcdLine(0, "SmartGate");
