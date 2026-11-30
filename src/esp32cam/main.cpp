@@ -10,8 +10,8 @@
 #include "soc/soc.h"
 #include "soc/rtc_cntl_reg.h"
 
-const char* WIFI_SSID = "YOUR_WIFI_NAME";
-const char* WIFI_PASS = "YOUR_WIFI_PASSWORD";
+const char* WIFI_SSID = "ESP32_Network";
+const char* WIFI_PASS = "esp32esp32";
 
 // AI Thinker ESP32-CAM pins
 #define PWDN_GPIO_NUM     32
@@ -30,6 +30,7 @@ const char* WIFI_PASS = "YOUR_WIFI_PASSWORD";
 #define VSYNC_GPIO_NUM    25
 #define HREF_GPIO_NUM     23
 #define PCLK_GPIO_NUM     22
+#define ACTIVE_PIN 13
 
 #define PART_BOUNDARY "123456789000000000000987654321"
 static const char* STREAM_CONTENT_TYPE = "multipart/x-mixed-replace;boundary=" PART_BOUNDARY;
@@ -68,6 +69,7 @@ static esp_err_t stream_handler(httpd_req_t* req) {
   if (res != ESP_OK) return res;
   char part[64];
   while (true) {
+    if (digitalRead(ACTIVE_PIN) == LOW) return ESP_FAIL;
     camera_fb_t* fb = esp_camera_fb_get();
     if (!fb) { res = ESP_FAIL; }
     else {
@@ -152,6 +154,7 @@ void setup() {
   WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);  // avoid brownout resets on weak USB power
   Serial.begin(115200);
   Serial.setDebugOutput(false);
+  pinMode(ACTIVE_PIN, INPUT_PULLDOWN);
 
   camera_config_t config;
   config.ledc_channel = LEDC_CHANNEL_0;
