@@ -6,13 +6,13 @@
 
 // ---------- Config ----------
 const unsigned long VALID_PIN = 1234;
-const int  SERVO_PIN    = 18;
+const int  SERVO_PIN    = 2;
 const int  SERVO_CLOSED = 0;
 const int  SERVO_OPEN   = 90;
 const unsigned long OPEN_MS = 5000;           // how long the gate stays unlocked
 
-const int TRIG_PIN = 23;
-const int ECHO_PIN = 19;                      // through a 1k/2k voltage divider!
+const int TRIG_PIN = 4;
+const int ECHO_PIN = 3;                      // through a 1k/2k voltage divider!
 const unsigned long DIST_INTERVAL_MS = 100;
 const unsigned long LCD_INTERVAL_MS  = 250;
 
@@ -29,8 +29,8 @@ char keys[ROWS][COLS] = {
   {'7','8','9','C'},
   {'*','0','#','D'}
 };
-byte rowPins[ROWS] = {32, 33, 25, 26};
-byte colPins[COLS] = {27, 14, 16, 17};
+byte rowPins[ROWS] = {9, 15, 18, 19};
+byte colPins[COLS] = {20, 21, 22, 23};
 Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, ROWS, COLS);
 
 // ---------- State ----------
