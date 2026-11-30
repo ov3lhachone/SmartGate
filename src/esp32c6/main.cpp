@@ -147,11 +147,13 @@ void updateSensors() {
   if (present) {
     lastPresence = millis();
     if (!systemActive && ++presenceCount >= WAKE_READINGS) wakeUp();
-  } else if (!systemActive) {
+  } else if (!systemActive && d > 0) {
     presenceCount = 0;                        // wake-up needs consecutive readings
   }
-
-  doorClosed = (0);
+  if (gateOpen==false)
+    doorClosed = true; 
+  else 
+    doorClosed = false;
 }
 
 // ---------- Gate control ----------

@@ -33,13 +33,6 @@ pessoa_detetada = "Nenhum rosto"
 gravando_ate = 0
 video_em_gravacao = None          # nome do ficheiro que está a ser escrito agora
 
-
-def sem_acentos(texto):
-    """cv2.putText só desenha ASCII, por isso removemos os acentos."""
-    normalizado = unicodedata.normalize("NFKD", texto)
-    return normalizado.encode("ascii", "ignore").decode("ascii")
-
-
 def thread_captura_e_gravacao():
     """Lê continuamente o stream do ESP32-CAM e gere a gravação de vídeos."""
     global frame_atual, jpeg_atual, video_em_gravacao
@@ -75,7 +68,7 @@ def thread_captura_e_gravacao():
             ate = gravando_ate
 
         # Desenha o estado atual no vídeo
-        texto = f"Estado: {sem_acentos(estado)}"
+        texto = f"Estado: {estado}"
         cor = (0, 255, 0) if estado not in ["Nenhum rosto", "Desconhecido"] else (0, 165, 255)
         cv2.putText(frame, texto, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, cor, 2)
 
