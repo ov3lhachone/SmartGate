@@ -103,6 +103,7 @@ void wakeUp() {
   lcd.backlight();
   showMessage("Welcome", 1500);
   Serial.println("System ON");
+  digitalWrite(CAM_PIN, HIGH);
 }
 
 void goToStandby() {
@@ -120,6 +121,7 @@ void goToStandby() {
   lcd.noBacklight();
   lcd.noDisplay();
   Serial.println("System OFF (standby)");
+  digitalWrite(CAM_PIN, LOW);
 }
 
 // ---------- Sensors ----------
@@ -213,6 +215,8 @@ void instructions() {
 // ---------- Setup / loop ----------
 void setup() {
   Serial.begin(115200);
+  pinMode(CAM_PIN, OUTPUT);
+  digitalWrite(CAM_PIN, LOW);
   WiFi.mode(WIFI_AP);
   WiFi.softAP(ssid,pass);
   pinMode(TRIG_PIN, OUTPUT);
