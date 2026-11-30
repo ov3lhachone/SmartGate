@@ -3,7 +3,6 @@ import time
 import threading
 from datetime import datetime
 import cv2
-import requests
 from flask import Flask, Response, render_template, send_from_directory, redirect, url_for
 from deepface import DeepFace
 
@@ -47,7 +46,6 @@ def thread_captura_e_gravacao():
 
         agora = time.time()
         if agora < gravando_ate:
-            cv2.circle(frame, (frame.shape[1] - 30, 30), 10, (0, 0, 255), -1)  # Ponto vermelho REC
             if writer is None:
                 nome_ficheiro = datetime.now().strftime("visita_%Y-%m-%d_%H-%M-%S.mp4")
                 caminho = os.path.join(PASTA_VIDEOS, nome_ficheiro)
