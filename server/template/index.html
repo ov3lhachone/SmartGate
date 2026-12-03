@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartGate — Live Surveillance</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+    <header>
+        <div class="brand">
+            <span>SmartGate</span>
+            <span class="live-badge"><span class="live-dot"></span> Live</span>
+        </div>
+        <div class="header-clock" id="clock"></div>
+    </header>
+
+    <main>
+        <!-- Live Camera Stream -->
+        <section class="stream-card">
+            <div class="card-header">
+                <h2>ESP32-CAM Feed</h2>
+                <div class="header-actions">
+                    <button class="btn" onclick="reloadStream()">Reconnect Stream</button>
+                    <button class="btn" onclick="toggleFullscreen()">Fullscreen</button>
+                </div>
+            </div>
+            <div class="video-wrapper" id="streamContainer">
+                <img id="liveStream"
+                     src="{{ url_for('video_feed') }}"
+                     data-feed-url="{{ url_for('video_feed') }}"
+                     alt="Live Camera Feed"
+                     onerror="handleStreamError()"
+                     onload="handleStreamLoad()">
+                <div class="stream-offline" id="offlineMsg">
+                    <p class="offline-title">Stream unavailable</p>
+                    <p class="offline-subtitle">Waiting for ESP32-CAM connection...</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Saved Recordings -->
+        <aside class="recordings-card">
+            <div class="card-header">
+                <h2>Recordings ({{ videos|length }})</h2>
+                <button class="btn" onclick="location.reload()">Refresh</button>
+            </div>
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="Filter by date or time..." onkeyup="filterVideos()">
+            </div>
+            <ul class="recordings-list" id="recordingsList">
+                {% if videos %}
+                    {% for video in videos %}
+                    <li class="recording-item" data-name="{{ video }}">
+                        <div class="recording-info">
+                            <div class="recording-name" title="{{ video }}">{{ video }}</div>
+                        </div>
+                        <div class="recording-actions">
+                            <button class="btn btn-primary"data-url="/videos/{{ video }}"data-title="{{ video }}"onclick="openModalFromBtn(this)">Play</button>
+                            <a class="btn" href="/videos/{{ video }}" download>Save</a>
+                        </div>
+                    </li>
+                    {% endfor %}
+                {% else %}
+                    <li class="empty-state">No recordings saved yet.</li>
+                {% endif %}
+            </ul>
+        </aside>
+    </main>
+
+    <!-- Modal for Playing Recorded Videos -->
+    <div class="modal" id="videoModal" onclick="closeModalOnBackdrop(event)">
+        <div class="modal-content">
+            <div class="card-header">
+                <h2 id="modalTitle">Playback</h2>
+                <button class="btn" onclick="closeModal()">Close</button>
+            </div>
+            <div class="modal-body">
+                <video id="modalPlayer" controls autoplay></video>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
