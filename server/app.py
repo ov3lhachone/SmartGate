@@ -1,3 +1,7 @@
+#py -3.12 -m venv .venv
+#Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+#.\.venv\Scripts\Activate.ps1
+
 import os
 import time
 import hmac
@@ -23,7 +27,7 @@ os.makedirs(VIDEOS_DIR, exist_ok=True)
 
 # --- WEB AUTHENTICATION (set VIGILANTE_PASS before starting) ---
 WEB_USER = os.environ.get("VIGILANTE_USER", "admin")
-WEB_PASS = os.environ.get("VIGILANTE_PASS")
+WEB_PASS = os.environ.get("VIGILANTE_PASS","admin")
 
 # --- SHARED VARIABLES BETWEEN THREADS ---
 current_frame = None
