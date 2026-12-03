@@ -2,7 +2,6 @@ import os
 import time
 import hmac
 import threading
-import unicodedata
 from collections import deque
 from datetime import datetime
 import cv2
@@ -11,238 +10,238 @@ from deepface import DeepFace
 
 app = Flask(__name__)
 
-# --- CONFIGURAÇÕES DE REDE (Ajusta conforme os IPs atribuídos pelo ESP32-C6) ---
-ESP32_CAM_URL = "http://192.168.4.2:81/stream"  # IP do ESP32-CAM na rede do C6
+# --- NETWORK SETTINGS (Adjust according to the IPs assigned by the ESP32-C6) ---
+ESP32_CAM_URL = "http://192.168.4.2:81/stream"  # ESP32-CAM IP on the C6 network
 
-PASTA_ROSTOS = "rostos_autorizados"
-PASTA_VIDEOS = "videos"
-os.makedirs(PASTA_ROSTOS, exist_ok=True)
-os.makedirs(PASTA_VIDEOS, exist_ok=True)
+AUTHORIZED_FACES_DIR = "authorized_faces"
+VIDEOS_DIR = "videos"
+os.makedirs(AUTHORIZED_FACES_DIR, exist_ok=True)
+os.makedirs(VIDEOS_DIR, exist_ok=True)
 
-# --- AUTENTICAÇÃO DO SITE (define VIGILANTE_PASS antes de arrancar) ---
-USER_WEB = os.environ.get("VIGILANTE_USER", "admin")
-PASS_WEB = os.environ.get("VIGILANTE_PASS")
+# --- WEB AUTHENTICATION (set VIGILANTE_PASS before starting) ---
+WEB_USER = os.environ.get("VIGILANTE_USER", "admin")
+WEB_PASS = os.environ.get("VIGILANTE_PASS")
 
-# --- VARIÁVEIS PARTILHADAS ENTRE THREADS ---
-frame_atual = None
-jpeg_atual = None                 # frame já codificado, partilhado por todos os clientes
-lock_frame = threading.Lock()
+# --- SHARED VARIABLES BETWEEN THREADS ---
+current_frame = None
+current_jpeg = None               # pre-encoded frame shared across all clients
+frame_lock = threading.Lock()
 
-lock_estado = threading.Lock()    # protege as 3 variáveis abaixo
-pessoa_detetada = "Nenhum rosto"
-gravando_ate = 0
-video_em_gravacao = None          # nome do ficheiro que está a ser escrito agora
+state_lock = threading.Lock()     # protects the 3 variables below
+detected_person = "No face"
+recording_until = 0
+recording_video = None            # filename currently being written
 
-def thread_captura_e_gravacao():
-    """Lê continuamente o stream do ESP32-CAM e gere a gravação de vídeos."""
-    global frame_atual, jpeg_atual, video_em_gravacao
+def capture_and_record_thread():
+    """Continuously reads the ESP32-CAM stream and manages video recording."""
+    global current_frame, current_jpeg, recording_video
 
     cap = cv2.VideoCapture(ESP32_CAM_URL)
     writer = None
-    tamanho_writer = None
-    tempos = deque(maxlen=30)       # para estimar o FPS real do stream
-    proxima_tentativa_writer = 0
+    writer_size = None
+    timestamps = deque(maxlen=30)  # to estimate the stream's actual FPS
+    next_writer_attempt = 0
 
     while True:
         ret, frame = cap.read()
         if not ret:
-            print("[CÂMARA] A tentar reconectar ao ESP32-CAM...")
-            # Fecha a gravação em curso para o ficheiro não ficar aberto
+            print("[CAMERA] Attempting to reconnect to ESP32-CAM...")
+            # Close ongoing recording so the file isn't left open
             if writer is not None:
                 writer.release()
                 writer = None
-                with lock_estado:
-                    video_em_gravacao = None
-                print("[GRAVAÇÃO] Ficheiro guardado (stream interrompido).")
+                with state_lock:
+                    recording_video = None
+                print("[RECORDING] File saved (stream interrupted).")
             cap.release()
             time.sleep(2)
             cap = cv2.VideoCapture(ESP32_CAM_URL)
-            tempos.clear()
+            timestamps.clear()
             continue
 
-        agora = time.time()
-        tempos.append(agora)
+        now = time.time()
+        timestamps.append(now)
 
-        with lock_estado:
-            estado = pessoa_detetada
-            ate = gravando_ate
+        with state_lock:
+            status = detected_person
+            until = recording_until
 
-        # Desenha o estado atual no vídeo
-        texto = f"Estado: {estado}"
-        cor = (0, 255, 0) if estado not in ["Nenhum rosto", "Desconhecido"] else (0, 165, 255)
-        cv2.putText(frame, texto, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, cor, 2)
+        # Draw current status onto the video
+        text = f"Status: {status}"
+        color = (0, 255, 0) if status not in ["No face", "Unknown"] else (0, 165, 255)
+        cv2.putText(frame, text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
 
-        if agora < ate:
-            if writer is None and agora >= proxima_tentativa_writer:
-                nome_ficheiro = datetime.now().strftime("visita_%Y-%m-%d_%H-%M-%S.mp4")
-                caminho = os.path.join(PASTA_VIDEOS, nome_ficheiro)
-                altura, largura, _ = frame.shape
+        if now < until:
+            if writer is None and now >= next_writer_attempt:
+                filename = datetime.now().strftime("visit_%Y-%m-%d_%H-%M-%S.mp4")
+                filepath = os.path.join(VIDEOS_DIR, filename)
+                height, width, _ = frame.shape
 
-                # FPS real estimado a partir dos últimos frames (15 se ainda não há dados)
+                # Actual FPS estimated from recent frames (defaults to 15 if insufficient data)
                 fps = 15.0
-                if len(tempos) > 5 and tempos[-1] > tempos[0]:
-                    fps = (len(tempos) - 1) / (tempos[-1] - tempos[0])
+                if len(timestamps) > 5 and timestamps[-1] > timestamps[0]:
+                    fps = (len(timestamps) - 1) / (timestamps[-1] - timestamps[0])
                     fps = max(1.0, min(fps, 30.0))
 
-                # H.264 (avc1) reproduz nos browsers; mp4v é o fallback
+                # H.264 (avc1) plays in browsers; mp4v is the fallback
                 for codec in ("avc1", "mp4v"):
-                    w = cv2.VideoWriter(caminho, cv2.VideoWriter_fourcc(*codec), fps, (largura, altura))
+                    w = cv2.VideoWriter(filepath, cv2.VideoWriter_fourcc(*codec), fps, (width, height))
                     if w.isOpened():
                         writer = w
-                        print(f"[GRAVAÇÃO] Iniciada: {nome_ficheiro} ({codec}, {fps:.1f} fps)")
+                        print(f"[RECORDING] Started: {filename} ({codec}, {fps:.1f} fps)")
                         break
                     w.release()
 
                 if writer is None:
-                    print("[GRAVAÇÃO] Erro: não foi possível abrir o VideoWriter.")
-                    proxima_tentativa_writer = agora + 5
+                    print("[RECORDING] Error: could not open VideoWriter.")
+                    next_writer_attempt = now + 5
                 else:
-                    tamanho_writer = (largura, altura)
-                    with lock_estado:
-                        video_em_gravacao = nome_ficheiro
+                    writer_size = (width, height)
+                    with state_lock:
+                        recording_video = filename
 
             if writer is not None:
-                if (frame.shape[1], frame.shape[0]) != tamanho_writer:
-                    writer.write(cv2.resize(frame, tamanho_writer))
+                if (frame.shape[1], frame.shape[0]) != writer_size:
+                    writer.write(cv2.resize(frame, writer_size))
                 else:
                     writer.write(frame)
         else:
             if writer is not None:
                 writer.release()
                 writer = None
-                with lock_estado:
-                    video_em_gravacao = None
-                print("[GRAVAÇÃO] Ficheiro guardado na pasta videos/.")
+                with state_lock:
+                    recording_video = None
+                print(f"[RECORDING] File saved in {VIDEOS_DIR}/.")
 
-        # Codifica o JPEG uma única vez, fora do lock
+        # Encode JPEG once, outside the lock
         ok, buffer = cv2.imencode(".jpg", frame)
-        with lock_frame:
-            frame_atual = frame.copy()
+        with frame_lock:
+            current_frame = frame.copy()
             if ok:
-                jpeg_atual = buffer.tobytes()
+                current_jpeg = buffer.tobytes()
 
 
-def thread_reconhecimento_facial():
-    """Analisa periodicamente o frame atual com o DeepFace."""
-    global pessoa_detetada, gravando_ate
+def face_recognition_thread():
+    """Periodically analyzes the current frame with DeepFace."""
+    global detected_person, recording_until
 
     while True:
-        time.sleep(1.0)  # Analisa 1 vez por segundo para não sobrecarregar o PC
+        time.sleep(1.0)  # Analyze once per second to avoid overloading the CPU
 
-        # Verifica se existem fotos na pasta de autorizados
-        fotos = [f for f in os.listdir(PASTA_ROSTOS) if f.lower().endswith((".jpg", ".jpeg", ".png"))]
-        if not fotos:
+        # Check if there are photos in the authorized directory
+        photos = [f for f in os.listdir(AUTHORIZED_FACES_DIR) if f.lower().endswith((".jpg", ".jpeg", ".png"))]
+        if not photos:
             continue
 
-        with lock_frame:
-            if frame_atual is None:
+        with frame_lock:
+            if current_frame is None:
                 continue
-            img_analise = frame_atual.copy()
+            analysis_img = current_frame.copy()
 
         try:
-            # Primeiro confirma que há rostos no frame (separa "sem rosto" de erros na base de fotos)
-            altura, largura = img_analise.shape[:2]
-            rostos = DeepFace.extract_faces(
-                img_path=img_analise,
+            # First confirm there are faces in the frame (separates "no face" from photo database errors)
+            height, width = analysis_img.shape[:2]
+            faces = DeepFace.extract_faces(
+                img_path=analysis_img,
                 detector_backend="opencv",
                 enforce_detection=False
             )
-            # Sem rosto, o DeepFace devolve a imagem inteira como "rosto"
-            rostos = [r for r in rostos
-                      if not (r["facial_area"]["w"] >= largura and r["facial_area"]["h"] >= altura)]
-            if not rostos:
-                with lock_estado:
-                    pessoa_detetada = "Nenhum rosto"
+            # When no face is present, DeepFace returns the entire image as a "face"
+            faces = [f for f in faces
+                     if not (f["facial_area"]["w"] >= width and f["facial_area"]["h"] >= height)]
+            if not faces:
+                with state_lock:
+                    detected_person = "No face"
                 continue
 
-            resultados = DeepFace.find(
-                img_path=img_analise,
-                db_path=PASTA_ROSTOS,
-                model_name="SFace",           # Modelo leve e rápido em CPU
-                detector_backend="opencv",    # Detetor rápido
+            results = DeepFace.find(
+                img_path=analysis_img,
+                db_path=AUTHORIZED_FACES_DIR,
+                model_name="SFace",           # Lightweight, fast CPU model
+                detector_backend="opencv",    # Fast detector
                 enforce_detection=True,
                 silent=True
             )
 
-            # Um DataFrame por rosto no frame: percorre todos
-            nomes = []
-            for df in resultados:
+            # One DataFrame per face in the frame: iterate through all
+            names = []
+            for df in results:
                 if not df.empty:
-                    caminho_match = df.iloc[0]["identity"]
-                    nomes.append(os.path.splitext(os.path.basename(caminho_match))[0])
-            nomes = list(dict.fromkeys(nomes))  # sem repetidos, mantém a ordem
+                    match_path = df.iloc[0]["identity"]
+                    names.append(os.path.splitext(os.path.basename(match_path))[0])
+            names = list(dict.fromkeys(names))  # remove duplicates while preserving order
 
-            with lock_estado:
-                if nomes:
-                    pessoa_detetada = "Autorizado: " + ", ".join(nomes)
+            with state_lock:
+                if names:
+                    detected_person = "Authorized: " + ", ".join(names)
                 else:
-                    pessoa_detetada = "Desconhecido"
-                gravando_ate = time.time() + 10  # Grava autorizados e desconhecidos
+                    detected_person = "Unknown"
+                recording_until = time.time() + 10  # Record both authorized and unknown individuals
 
         except ValueError as e:
-            # Já sabemos que há rostos no frame, logo o problema está na base de fotos
-            print(f"[DEEPFACE] Erro (verifica se todas as fotos de {PASTA_ROSTOS}/ têm um rosto visível): {e}")
+            # We already know there are faces in the frame, so the issue is in the photo database
+            print(f"[DEEPFACE] Error (check if all photos in {AUTHORIZED_FACES_DIR}/ contain a visible face): {e}")
         except Exception as e:
-            print(f"[DEEPFACE] Erro na análise: {e}")
+            print(f"[DEEPFACE] Analysis error: {e}")
 
 
-def gerar_stream_web():
-    """Envia para o site os frames MJPEG já codificados."""
-    ultimo = None
+def generate_web_stream():
+    """Streams pre-encoded MJPEG frames to the website."""
+    last_jpeg = None
     while True:
-        with lock_frame:
-            jpeg = jpeg_atual
-        if jpeg is None or jpeg is ultimo:
+        with frame_lock:
+            jpeg = current_jpeg
+        if jpeg is None or jpeg is last_jpeg:
             time.sleep(0.05)
             continue
-        ultimo = jpeg
+        last_jpeg = jpeg
 
         yield (b"--frame\r\n"
                b"Content-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n")
         time.sleep(0.04)
 
-# --- AUTENTICAÇÃO (HTTP Basic) ---
+# --- AUTHENTICATION (HTTP Basic) ---
 
 @app.before_request
-def exigir_autenticacao():
+def require_authentication():
     auth = request.authorization
     if auth:
-        user_ok = hmac.compare_digest((auth.username or "").encode(), USER_WEB.encode())
-        pass_ok = hmac.compare_digest((auth.password or "").encode(), PASS_WEB.encode())
+        user_ok = hmac.compare_digest((auth.username or "").encode(), WEB_USER.encode())
+        pass_ok = hmac.compare_digest((auth.password or "").encode(), WEB_PASS.encode())
         if user_ok and pass_ok:
             return None
-    return Response("Autenticação necessária.", 401,
+    return Response("Authentication required.", 401,
                     {"WWW-Authenticate": 'Basic realm="Vigilante"'})
 
-# --- ROTAS DO SITE (FLASK) ---
+# --- WEBSITE ROUTES (FLASK) ---
 
 @app.route("/")
 def index():
-    with lock_estado:
-        em_curso = video_em_gravacao
-    # Só vídeos .mp4 e sem o ficheiro que ainda está a ser gravado
-    lista_videos = sorted(
-        (v for v in os.listdir(PASTA_VIDEOS) if v.lower().endswith(".mp4") and v != em_curso),
+    with state_lock:
+        in_progress = recording_video
+    # Only .mp4 videos, excluding the file currently being recorded
+    video_list = sorted(
+        (v for v in os.listdir(VIDEOS_DIR) if v.lower().endswith(".mp4") and v != in_progress),
         reverse=True
     )
-    return render_template("index.html", videos=lista_videos)
+    return render_template("index.html", videos=video_list)
 
 @app.route("/video_feed")
 def video_feed():
-    return Response(gerar_stream_web(), mimetype="multipart/x-mixed-replace; boundary=frame")
+    return Response(generate_web_stream(), mimetype="multipart/x-mixed-replace; boundary=frame")
 
-@app.route("/videos/<path:nome_ficheiro>")
-def descarregar_video(nome_ficheiro):
-    return send_from_directory(PASTA_VIDEOS, nome_ficheiro)
+@app.route("/videos/<path:filename>")
+def download_video(filename):
+    return send_from_directory(VIDEOS_DIR, filename)
 
 if __name__ == "__main__":
-    if not PASS_WEB:
-        raise SystemExit("Define a variável de ambiente VIGILANTE_PASS antes de arrancar "
-                         "(opcional: VIGILANTE_USER, por omissão 'admin').")
-    # Inicia as threads em segundo plano antes de arrancar o site
-    t1 = threading.Thread(target=thread_captura_e_gravacao, daemon=True)
-    t2 = threading.Thread(target=thread_reconhecimento_facial, daemon=True)
+    if not WEB_PASS:
+        raise SystemExit("Set the VIGILANTE_PASS environment variable before starting "
+                         "(optional: VIGILANTE_USER, defaults to 'admin').")
+    # Start background threads before launching the web server
+    t1 = threading.Thread(target=capture_and_record_thread, daemon=True)
+    t2 = threading.Thread(target=face_recognition_thread, daemon=True)
     t1.start()
     t2.start()
-    # Corre o site na porta 5000 acessível na rede local (agora protegido por password)
+    # Run the site on port 5000 accessible on the local network (now password-protected)
     app.run(host="0.0.0.0", port=5000, debug=False, threaded=True)
