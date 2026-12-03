@@ -4,6 +4,24 @@
 #include <LiquidCrystal_I2C.h>
 #include <Wire.h>
 #include <WiFi.h>
+#include <WebServer.h>
+
+struct User {
+  String name;          // Must match the photo filename in Python (e.g., Lucas.jpg -> "Lucas")
+  unsigned long pin;
+};
+
+User users[] = {
+  
+};
+
+const int NUM_USERS = sizeof(users) / sizeof(users[0]);
+
+String currentDetectedUser = "";              // Updated by Python via HTTP
+unsigned long userDetectedUntil = 0;          // Expires if the person leaves
+const unsigned long USER_VALID_MS = 10000;    // Recognized face stays active for 10s
+
+WebServer server(80);
 
 // ---------- Config ----------
 const int CAM_PIN = 7;
@@ -77,10 +95,15 @@ void updateLcd() {
   if (millis() - last < LCD_INTERVAL_MS) return;
   last = millis();
 
-  char buf[24];
-  if (distanceCm < 0) snprintf(buf, sizeof buf, "Dist: --- cm");
-  else                snprintf(buf, sizeof buf, "Dist: %3d cm", (int)distanceCm);
-  lcdLine(0, buf);
+  if (currentDetectedUser != "" && millis() < userDetectedUntil) {
+    lcdLine(0, "User: " + currentDetectedUser);
+  } else {
+    currentDetectedUser = ""; // Expired
+    char buf[24];
+    if (distanceCm < 0) snprintf(buf, sizeof buf, "Dist: --- cm");
+    else                snprintf(buf, sizeof buf, "Dist: %3d cm", (int)distanceCm);
+    lcdLine(0, buf);
+  }
 
   if (millis() < messageUntil) {
     lcdLine(1, message);
@@ -89,9 +112,40 @@ void updateLcd() {
     for (byte i = 0; i < digitCount; i++) s += '*';
     lcdLine(1, s);
   } else {
+    char buf[24];
     snprintf(buf, sizeof buf, "Door:%-6s %s",
              doorClosed ? "CLOSED" : "OPEN", gateOpen ? "UNLK" : "LOCK");
     lcdLine(1, buf);
+  }
+}
+
+void handleSetUser() {
+  if (server.hasArg("name")) {
+    String name = server.arg("name");
+    
+    // Check if the user exists in our struct list
+    bool knownUser = false;
+    for (int i = 0; i < NUM_USERS; i++) {
+      if (users[i].name.equalsIgnoreCase(name)) {
+        currentDetectedUser = users[i].name;
+        userDetectedUntil = millis() + USER_VALID_MS;
+        knownUser = true;
+        break;
+      }
+    }
+
+    if (knownUser) {
+      Serial.println("[HTTP] Face recognized: " + currentDetectedUser);
+      if (systemActive) {
+        showMessage("Enter PIN, " + currentDetectedUser, 2000);
+      }
+      server.send(200, "text/plain", "OK: User set to " + currentDetectedUser);
+    } else {
+      currentDetectedUser = "";
+      server.send(404, "text/plain", "User not registered on ESP32");
+    }
+  } else {
+    server.send(400, "text/plain", "Missing 'name' parameter");
   }
 }
 
@@ -174,11 +228,25 @@ void updateGate() {
 }
 
 void verify(unsigned long pin) {
-  if (pin == VALID_PIN) {
-    openGate("PIN", "Access granted");
-  } else {
-    Serial.println("Wrong PIN");
-    showMessage("Access denied");
+// 1. Check if a user was recognized by the camera
+  if (currentDetectedUser == "" || millis() >= userDetectedUntil) {
+    Serial.println("No face recognized! Cannot verify PIN.");
+    showMessage("Face not verified");
+    return;
+  }
+
+  // 2. Find the recognized user and verify their specific PIN
+  for (int i = 0; i < NUM_USERS; i++) {
+    if (users[i].name == currentDetectedUser) {
+      if (pin == users[i].pin) {
+        openGate(currentDetectedUser, "Hi " + currentDetectedUser + "!");
+        currentDetectedUser = ""; // Clear after successful entry
+      } else {
+        Serial.println("Wrong PIN for " + currentDetectedUser);
+        showMessage("Wrong PIN!");
+      }
+      return;
+    }
   }
 }
 
@@ -221,6 +289,14 @@ void setup() {
   digitalWrite(CAM_PIN, LOW);
   WiFi.mode(WIFI_AP);
   WiFi.softAP(ssid,pass);
+
+  Serial.print("AP IP address: ");
+  Serial.println(WiFi.softAPIP()); // Usually 192.168.4.1
+
+  // Setup HTTP route and start server
+  server.on("/set_user", HTTP_GET, handleSetUser);
+  server.begin();
+
   pinMode(TRIG_PIN, OUTPUT);
   pinMode(ECHO_PIN, INPUT);
 
@@ -241,7 +317,7 @@ void setup() {
 }
 
 void loop() {
-
+  server.handleClient(); // Always listen for Python HTTP requests
   updateSensors();
   updateGate();
 

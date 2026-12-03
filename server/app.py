@@ -7,7 +7,10 @@ from datetime import datetime
 import cv2
 from flask import Flask, Response, request, render_template, send_from_directory
 from deepface import DeepFace
+import urllib.request
+import urllib.parse
 
+ESP32_C6_URL = "http://192.168.4.1"  # Default SoftAP IP of the ESP32-C6
 app = Flask(__name__)
 
 # --- NETWORK SETTINGS (Adjust according to the IPs assigned by the ESP32-C6) ---
@@ -120,6 +123,24 @@ def capture_and_record_thread():
             if ok:
                 current_jpeg = buffer.tobytes()
 
+last_esp_sent = ("", 0)
+
+def notify_esp32_c6(user_name):
+    """Sends the recognized user's name to the ESP32-C6 via HTTP GET."""
+    global last_esp_sent
+    now = time.time()
+    # Avoid spamming the ESP32 every second for the same user (wait 3s between updates)
+    if last_esp_sent[0] == user_name and (now - last_esp_sent[1]) < 3.0:
+        return
+    last_esp_sent = (user_name, now)
+
+    try:
+        query = urllib.parse.urlencode({"name": user_name})
+        url = f"{ESP32_C6_URL}/set_user?{query}"
+        urllib.request.urlopen(url, timeout=1.0)
+        print(f"[ESP32-C6] Sent authorized user: {user_name}")
+    except Exception as e:
+        print(f"[ESP32-C6] Failed to notify C6: {e}")
 
 def face_recognition_thread():
     """Periodically analyzes the current frame with DeepFace."""
@@ -177,6 +198,10 @@ def face_recognition_thread():
                 else:
                     detected_person = "Unknown"
                 recording_until = time.time() + 10  # Record both authorized and unknown individuals
+
+            # Notify the ESP32-C6 with the first recognized face
+            if names:
+                threading.Thread(target=notify_esp32_c6, args=(names[0],), daemon=True).start()
 
         except ValueError as e:
             # We already know there are faces in the frame, so the issue is in the photo database
