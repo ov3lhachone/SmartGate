@@ -15,7 +15,7 @@ struct User {
 };
 
 User users[] = {
-  
+  {.name = "Antonio", .pin = 1234}
 };
 
 const int NUM_USERS = sizeof(users) / sizeof(users[0]);
