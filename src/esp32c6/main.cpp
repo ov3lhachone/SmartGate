@@ -8,6 +8,7 @@
 #include <Wire.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include <HTTPClient.h>
 
 struct User {
   String name;          // Must match the photo filename in Python (e.g., Lucas.jpg -> "Lucas")
@@ -27,7 +28,12 @@ const unsigned long USER_VALID_MS = 10000;    // Recognized face stays active fo
 WebServer server(80);
 
 // ---------- Config ----------
-const int CAM_PIN = 7;
+
+const char* CAM_IP = "192.168.4.2";
+bool camWanted = false;
+bool camSynced = false;
+unsigned long camLastTry = 0;
+
 const char* ssid = "ESP32_Network";
 const char* pass = "esp32esp32";
 const unsigned long VALID_PIN = 1234;
@@ -51,7 +57,27 @@ const int TFT_SCK  = 12;
 const int TFT_MOSI = 13;
 const unsigned long TFT_RESULT_MS = 2000; // how long Correct/Incorrect stays on screen    
 
+// ---------- Camera ----------
+void setCam(bool on) {          // call this instead of digitalWrite
+  camWanted = on;
+  camSynced = false;
+  camLastTry = 0;               // send on the next loop pass
 
+void syncCam() {
+  unsigned long retryMs = camSynced ? 5000 : 1000;   // heartbeat when OK, retry fast when not
+  if (millis() - camLastTry < retryMs) return;
+  camLastTry = millis();
+  if (WiFi.softAPgetStationNum() == 0) { camSynced = false; return; }
+
+  HTTPClient http;
+  http.setConnectTimeout(300);
+  http.setTimeout(300);
+  http.begin(String("http://") + CAM_IP + "/active?val=" + (camWanted ? "1" : "0"));
+  camSynced = (http.GET() == 200);
+  http.end();
+}
+}
+}
 // ---------- Keypad ----------
 const byte ROWS = 4, COLS = 4;
 char keys[ROWS][COLS] = {
@@ -207,8 +233,8 @@ void wakeUp() {
   lcd.backlight();
   showMessage("Welcome", 1500);
   Serial.println("System ON");
-  digitalWrite(CAM_PIN, HIGH);
   tftLastStep = 0;
+  setCam(true);
 }
 
 void goToStandby() {
@@ -226,9 +252,9 @@ void goToStandby() {
   lcd.noBacklight();
   lcd.noDisplay();
   Serial.println("System OFF (standby)");
-  digitalWrite(CAM_PIN, LOW);
     tftMode = TFT_DOTS;
   tft.fillScreen(ST77XX_BLACK);
+  setCam(false);
 }
 
 // ---------- Sensors ----------
@@ -342,7 +368,6 @@ void instructions() {
 void setup() {
   Serial.begin(115200);
   pinMode(CAM_PIN, OUTPUT);
-  digitalWrite(CAM_PIN, LOW);
   WiFi.mode(WIFI_AP);
   WiFi.softAP(ssid,pass);
 
@@ -381,6 +406,7 @@ void loop() {
   server.handleClient(); // Always listen for Python HTTP requests
   updateSensors();
   updateGate();
+  syncCam();
 
   if (!systemActive) return;                  // standby: only the sensor is watched
 
