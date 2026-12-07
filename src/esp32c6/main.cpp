@@ -61,13 +61,13 @@ const unsigned long TFT_RESULT_MS = 2000; // how long Correct/Incorrect stays on
 void setCam(bool on) {          // call this instead of digitalWrite
   camWanted = on;
   camSynced = false;
-  camLastTry = 0;               // send on the next loop pass
+  camLastTry = 0;  }             // send on the next loop pass
 
 void syncCam() {
   unsigned long retryMs = camSynced ? 5000 : 1000;   // heartbeat when OK, retry fast when not
   if (millis() - camLastTry < retryMs) return;
   camLastTry = millis();
-  if (WiFi.softAPgetStationNum() == 0) { camSynced = false; return; }
+  if (WiFi.softAPgetStationNum() == 0) { camSynced = false; return; } 
 
   HTTPClient http;
   http.setConnectTimeout(300);
@@ -76,8 +76,8 @@ void syncCam() {
   camSynced = (http.GET() == 200);
   http.end();
 }
-}
-}
+
+
 // ---------- Keypad ----------
 const byte ROWS = 4, COLS = 4;
 char keys[ROWS][COLS] = {
@@ -367,7 +367,7 @@ void instructions() {
 // ---------- Setup / loop ----------
 void setup() {
   Serial.begin(115200);
-  pinMode(CAM_PIN, OUTPUT);
+  
   WiFi.mode(WIFI_AP);
   WiFi.softAP(ssid,pass);
 
