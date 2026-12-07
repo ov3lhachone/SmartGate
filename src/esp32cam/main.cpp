@@ -40,6 +40,8 @@ static const char* STREAM_PART         = "Content-Type: image/jpeg\r\nContent-Le
 httpd_handle_t control_httpd = NULL;
 httpd_handle_t stream_httpd  = NULL;
 
+volatile bool camActive = false;
+
 // ---------- Camera settings (shared by HTTP and Serial) ----------
 // returns 0 on success
 int applySetting(const String& name, int val) {
@@ -80,7 +82,7 @@ static esp_err_t stream_handler(httpd_req_t* req) {
   if (res != ESP_OK) return res;
   char part[64];
   while (true) {
-    if (!camActive) return ESP_FAIL;
+    //if (!camActive) return ESP_FAIL;
     camera_fb_t* fb = esp_camera_fb_get();
     if (!fb) { res = ESP_FAIL; }
     else {
@@ -205,7 +207,7 @@ void setup() {
     Serial.printf("Camera init failed: 0x%x\n", err);
     return;
   }
-  WiFi.config(IPAddress(192,168,4,2), IPAddress(192,168,4,1), IPAddress(255,255,255,0));
+  
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   WiFi.setSleep(false);                    // lower latency
   Serial.print("Connecting to Wi-Fi");
