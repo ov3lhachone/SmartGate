@@ -1,3 +1,6 @@
+#include <SPI.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7735.h>
 #include <Arduino.h>
 #include <Keypad.h>
 #include <ESP32Servo.h>
@@ -40,7 +43,13 @@ const unsigned long LCD_INTERVAL_MS  = 250;
 
 const float PRESENCE_CM = 100;                // closer than this = person present (tune it)
 const unsigned long IDLE_TIMEOUT_MS = 10000;  // nobody near for 10 s -> standby
-const byte WAKE_READINGS = 3;                 // consecutive close readings needed to wake
+const byte WAKE_READINGS = 3; // consecutive close readings needed to wake
+const int TFT_CS   = 7;
+const int TFT_DC   = 14;
+const int TFT_RST  = 5;
+const int TFT_SCK  = 12;
+const int TFT_MOSI = 13;
+const unsigned long TFT_RESULT_MS = 2000; // how long Correct/Incorrect stays on screen    
 
 
 // ---------- Keypad ----------
@@ -76,6 +85,13 @@ byte presenceCount = 0;
 
 String message;                               // temporary text for LCD line 2
 unsigned long messageUntil = 0;
+
+Adafruit_ST7735 tft = Adafruit_ST7735(&SPI, TFT_CS, TFT_DC, TFT_RST);
+enum TftMode { TFT_DOTS, TFT_CORRECT, TFT_INCORRECT };
+TftMode tftMode = TFT_DOTS;
+unsigned long tftResultUntil = 0;
+unsigned long tftLastStep = 0;
+byte tftDotStep = 0;
 
 // ---------- LCD helpers ----------
 void lcdLine(uint8_t row, String s) {
@@ -148,6 +164,40 @@ void handleSetUser() {
     server.send(400, "text/plain", "Missing 'name' parameter");
   }
 }
+// ---------- TFT helpers ----------
+void tftDots(byte step) {
+  tft.fillScreen(ST77XX_BLACK);
+  int cx = tft.width() / 2, cy = tft.height() / 2;
+  for (byte i = 0; i < 3; i++) {
+    tft.fillCircle(cx + (i - 1) * 30, cy, 8, i == step ? ST77XX_WHITE : 0x4208);
+  }
+}
+
+void tftResult(bool ok) {
+  tftMode = ok ? TFT_CORRECT : TFT_INCORRECT;
+  tftResultUntil = millis() + TFT_RESULT_MS;
+  tft.fillScreen(ok ? ST77XX_GREEN : ST77XX_RED);
+  tft.setTextColor(ST77XX_WHITE);
+  tft.setTextSize(2);
+  const char* t = ok ? "CORRECT" : "INCORRECT";
+  int16_t x1, y1; uint16_t w, h;
+  tft.getTextBounds(t, 0, 0, &x1, &y1, &w, &h);
+  tft.setCursor((tft.width() - w) / 2, (tft.height() - h) / 2);
+  tft.print(t);
+}
+
+void updateTft() {
+  if (tftMode != TFT_DOTS) {
+    if (millis() < tftResultUntil) return;
+    tftMode = TFT_DOTS;
+    tftLastStep = 0;                          // force immediate redraw of the dots
+  }
+  if (millis() - tftLastStep < 400) return;
+  tftLastStep = millis();
+  tftDotStep = (tftDotStep + 1) % 3;
+  tftDots(tftDotStep);
+}
+
 
 // ---------- Power modes ----------
 void wakeUp() {
@@ -158,6 +208,7 @@ void wakeUp() {
   showMessage("Welcome", 1500);
   Serial.println("System ON");
   digitalWrite(CAM_PIN, HIGH);
+  tftLastStep = 0;
 }
 
 void goToStandby() {
@@ -176,6 +227,8 @@ void goToStandby() {
   lcd.noDisplay();
   Serial.println("System OFF (standby)");
   digitalWrite(CAM_PIN, LOW);
+    tftMode = TFT_DOTS;
+  tft.fillScreen(ST77XX_BLACK);
 }
 
 // ---------- Sensors ----------
@@ -232,6 +285,7 @@ void verify(unsigned long pin) {
   if (currentDetectedUser == "" || millis() >= userDetectedUntil) {
     Serial.println("No face recognized! Cannot verify PIN.");
     showMessage("Face not verified");
+    tftResult(false);
     return;
   }
 
@@ -240,10 +294,12 @@ void verify(unsigned long pin) {
     if (users[i].name == currentDetectedUser) {
       if (pin == users[i].pin) {
         openGate(currentDetectedUser, "Hi " + currentDetectedUser + "!");
+        tftResult(true);
         currentDetectedUser = ""; // Clear after successful entry
       } else {
         Serial.println("Wrong PIN for " + currentDetectedUser);
         showMessage("Wrong PIN!");
+        tftResult(false);
       }
       return;
     }
@@ -312,6 +368,11 @@ void setup() {
   gate.write(SERVO_CLOSED);
   delay(1000);
 
+    SPI.begin(TFT_SCK, -1, TFT_MOSI, TFT_CS);
+  tft.initR(INITR_BLACKTAB);                  // try INITR_GREENTAB / INITR_REDTAB if colors or edges look off
+  tft.setRotation(0);
+  tft.fillScreen(ST77XX_BLACK);
+
   instructions();
   goToStandby();                              // start with the screen off
 }
@@ -337,4 +398,5 @@ void loop() {
   }
 
   updateLcd();
+  updateTft();
 }
