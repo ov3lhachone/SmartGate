@@ -52,9 +52,9 @@ const unsigned long IDLE_TIMEOUT_MS = 10000;  // nobody near for 10 s -> standby
 const byte WAKE_READINGS = 3; // consecutive close readings needed to wake
 const int TFT_CS   = 7;
 const int TFT_DC   = 14;
-const int TFT_RST  = 5;
-const int TFT_SCK  = 12;
-const int TFT_MOSI = 13;
+const int TFT_RST  = 0;
+const int TFT_SCK  = 1;
+const int TFT_MOSI = 5;
 const unsigned long TFT_RESULT_MS = 2000; // how long Correct/Incorrect stays on screen    
 
 // ---------- Camera ----------
@@ -381,7 +381,7 @@ void setup() {
   pinMode(TRIG_PIN, OUTPUT);
   pinMode(ECHO_PIN, INPUT);
 
-  Wire.begin(8, 6);
+  Wire.begin(16, 6);
   
   lcd.init();
   
