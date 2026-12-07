@@ -30,7 +30,7 @@ const char* WIFI_PASS = "esp32esp32";
 #define VSYNC_GPIO_NUM    25
 #define HREF_GPIO_NUM     23
 #define PCLK_GPIO_NUM     22
-#define ACTIVE_PIN 13
+
 
 #define PART_BOUNDARY "123456789000000000000987654321"
 static const char* STREAM_CONTENT_TYPE = "multipart/x-mixed-replace;boundary=" PART_BOUNDARY;
@@ -55,6 +55,17 @@ int applySetting(const String& name, int val) {
 }
 
 // ---------- HTTP handlers ----------
+static esp_err_t active_handler(httpd_req_t* req) {
+  char query[32], val[4] = {0};
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+      httpd_query_key_value(query, "val", val, sizeof(val)) != ESP_OK) {
+    httpd_resp_send_404(req);
+    return ESP_FAIL;
+  }
+  camActive = (val[0] == '1');
+  return httpd_resp_send(req, "OK", 2);
+}
+
 static esp_err_t capture_handler(httpd_req_t* req) {
   camera_fb_t* fb = esp_camera_fb_get();
   if (!fb) { httpd_resp_send_500(req); return ESP_FAIL; }
@@ -69,7 +80,7 @@ static esp_err_t stream_handler(httpd_req_t* req) {
   if (res != ESP_OK) return res;
   char part[64];
   while (true) {
-    if (digitalRead(ACTIVE_PIN) == LOW) return ESP_FAIL;
+    if (!camActive) return ESP_FAIL;
     camera_fb_t* fb = esp_camera_fb_get();
     if (!fb) { res = ESP_FAIL; }
     else {
@@ -108,6 +119,8 @@ void startServers() {
   httpd_uri_t stream_uri  = { "/stream",  HTTP_GET, stream_handler,  NULL };
 
   if (httpd_start(&control_httpd, &config) == ESP_OK) {
+    httpd_uri_t active_uri = { "/active", HTTP_GET, active_handler, NULL };
+    httpd_register_uri_handler(control_httpd, &active_uri);
     httpd_register_uri_handler(control_httpd, &capture_uri);
     httpd_register_uri_handler(control_httpd, &control_uri);
   }
@@ -154,7 +167,7 @@ void setup() {
   WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);  // avoid brownout resets on weak USB power
   Serial.begin(115200);
   Serial.setDebugOutput(false);
-  pinMode(ACTIVE_PIN, INPUT_PULLDOWN);
+  
 
   camera_config_t config;
   config.ledc_channel = LEDC_CHANNEL_0;
@@ -192,7 +205,7 @@ void setup() {
     Serial.printf("Camera init failed: 0x%x\n", err);
     return;
   }
-
+  WiFi.config(IPAddress(192,168,4,2), IPAddress(192,168,4,1), IPAddress(255,255,255,0));
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   WiFi.setSleep(false);                    // lower latency
   Serial.print("Connecting to Wi-Fi");
